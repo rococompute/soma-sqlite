@@ -1,0 +1,12 @@
+(executable
+ (name main)
+ (enabled_if (= %{context_name} solo5))
+ (modules main prog soma_bindings storage)
+ (link_flags :standard -cclib "-z solo5-abi=hvt" -cclib "-z max-page-size=0x4000")
+ (foreign_stubs (language c) (names manifest startup engine sqlite3)
+  (flags :standard -include compat.h -DNDEBUG -O2 -DSQLITE_OS_OTHER=1 -DSQLITE_THREADSAFE=0 -DSQLITE_TEMP_STORE=3
+   -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_LOCALTIME -DSQLITE_OMIT_DEPRECATED
+   -DSQLITE_MAX_LENGTH=8388608 -DSQLITE_MAX_SQL_LENGTH=65536 -DSQLITE_MAX_COLUMN=256
+   -DSQLITE_DEFAULT_MEMSTATUS=0 -DHAVE_STDINT_H=1)))
+(rule (targets manifest.c) (deps manifest.json)
+ (action (run solo5-elftool gen-manifest manifest.json manifest.c)))

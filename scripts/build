@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+import hashlib
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import zipfile
+
+root = Path(__file__).resolve().parents[1]
+out = root / "_build"
+image = out / "image"
+image.mkdir(parents=True, exist_ok=True)
+archive = out / "sqlite.zip"
+if not archive.exists():
+    subprocess.run(
+        [
+            "curl",
+            "-fsSL",
+            "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip",
+            "-o",
+            archive.with_suffix(".part"),
+        ],
+        check=True,
+    )
+    archive.with_suffix(".part").replace(archive)
+if (
+    hashlib.sha3_256(archive.read_bytes()).hexdigest()
+    != "d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214"
+):
+    raise SystemExit("wrong SQLite source archive digest")
+with zipfile.ZipFile(archive) as z:
+    for name in ("sqlite3.c", "sqlite3.h"):
+        (image / name).write_bytes(z.read("sqlite-amalgamation-3550000/" + name))
+subprocess.run(
+    [
+        os.environ.get("SOMA", "soma"),
+        "extract",
+        "service.soma",
+        "-o",
+        out / "extracted",
+    ],
+    cwd=root,
+    check=True,
+)
+for name in ("prog.ml", "soma_bindings.ml"):
+    shutil.copyfile(out / "extracted" / name, image / name)
+for p in (root / "guest").iterdir():
+    if p.suffix != ".definition":
+        shutil.copyfile(p, image / p.name)
+shutil.copyfile(
+    root.parent / "solo5-mac/ocaml-solo5/example/startup.c", image / "startup.c"
+)
+shutil.copyfile(
+    root.parent / "kykeon/unikernel/dune-workspace", image / "dune-workspace"
+)
+(image / "dune-project").write_text("(lang dune 2.9)\n")
+switch = os.environ.get("KYKEON_SWITCH", "kykeon")
+prefix = Path(
+    subprocess.check_output(
+        ["opam", "var", "--switch=" + switch, "prefix"], text=True
+    ).strip()
+)
+cc = os.environ.get("SOMA_SQLITE_CC")
+if not cc:
+    for header in prefix.glob("include/*/solo5-compiler-check.h"):
+        major = re.search(r"__clang_major__ != (\d+)", header.read_text())
+        if major:
+            compiler = Path("/opt/homebrew/opt") / ("llvm@" + major[1]) / "bin/clang"
+            if compiler.is_file():
+                cc = str(compiler)
+if cc:
+    compiler = shutil.which(cc)
+    if not compiler:
+        raise SystemExit("SOMA_SQLITE_CC compiler not found")
+    tools = out / "toolchain"
+    tools.mkdir(exist_ok=True)
+    (tools / "cc").unlink(missing_ok=True)
+    (tools / "cc").symlink_to(compiler)
+    os.environ["PATH"] = str(tools) + os.pathsep + os.environ["PATH"]
+subprocess.run(
+    [
+        "opam",
+        "exec",
+        "--switch=" + switch,
+        "--",
+        "dune",
+        "build",
+        "--root",
+        ".",
+        "--profile",
+        "release",
+        "_build/solo5/main.exe",
+    ],
+    cwd=image,
+    check=True,
+)
+shutil.copyfile(image / "_build/solo5/main.exe", out / "database.tmp")
+(out / "database.tmp").replace(out / "database.hvt")

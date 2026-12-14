@@ -1,0 +1,7 @@
+read_request : unit -> string.
+writable : unit -> bool.
+open_database : unit -> unit.
+execute : bool -> string -> string.
+persist : unit -> unit.
+reply : string -> unit.
+OCaml Bind Module "Storage".

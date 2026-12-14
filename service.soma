@@ -1,0 +1,18 @@
+Import guest.storage.
+From Corelib Require Import Extraction.
+From Soma Require Import OCaml.
+
+Parameter sequence : forall {A B : Type}, A -> (A -> B) -> B.
+Extract Constant sequence => "Stdlib.( |> )".
+
+(** Each boot owns a private candidate volume. Failure in any storage effect
+    aborts the operation; only a successful write may publish that candidate. *)
+Definition serve (_ : unit) :=
+  sequence (storage.read_request tt) (fun sql =>
+  sequence (storage.writable tt) (fun write =>
+  sequence (storage.open_database tt) (fun _ =>
+  sequence (storage.execute write sql) (fun result =>
+  sequence (if write then storage.persist tt else tt) (fun _ =>
+  storage.reply result))))).
+
+Definition main := serve.
